@@ -73,6 +73,18 @@ inline uint64_t fix32_take_div_cycles()
 }
 #endif
 
+#if defined(PICO_FIX32_DIV_CACHE) && !defined(PICO_FIX32_PROFILE)
+struct fix32_fast_div_cache_entry
+{
+    int32_t numerator;
+    int32_t denominator;
+    int32_t result;
+    uint8_t valid;
+};
+
+inline fix32_fast_div_cache_entry fix32_fast_div_cache[256] = {};
+#endif
+
 struct fix32
 {
     inline fix32() = default;
@@ -177,6 +189,17 @@ struct fix32
 
     fix32 operator /(fix32 x) const
     {
+#if defined(PICO_FIX32_DIV_CACHE) && !defined(PICO_FIX32_PROFILE)
+        const uint32_t fast_cache_index =
+            (uint32_t(m_bits) * 2654435761u ^ uint32_t(x.m_bits)) & 255u;
+        fix32_fast_div_cache_entry &fast_cached =
+            fix32_fast_div_cache[fast_cache_index];
+        if (fast_cached.valid && fast_cached.numerator == m_bits &&
+            fast_cached.denominator == x.m_bits)
+        {
+            return frombits(fast_cached.result);
+        }
+#endif
 #ifdef PICO_FIX32_PROFILE
         const uint32_t cycle_start = esp_cpu_get_cycle_count();
         ++fix32_div_count;
@@ -233,6 +256,9 @@ struct fix32
 #ifdef PICO_FIX32_PROFILE
         cached = {m_bits, x.m_bits, result_bits, true};
         fix32_div_cycles += esp_cpu_get_cycle_count() - cycle_start;
+#endif
+#if defined(PICO_FIX32_DIV_CACHE) && !defined(PICO_FIX32_PROFILE)
+        fast_cached = {m_bits, x.m_bits, result_bits, 1};
 #endif
         return frombits(result_bits);
     }

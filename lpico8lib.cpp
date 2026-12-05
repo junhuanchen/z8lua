@@ -28,6 +28,20 @@
 
 #define TAU 6.2831853071795864769252867665590057683936
 
+#ifdef PICO_FAST_TRIG
+#include "pico8_trig_table.h"
+
+static inline z8::fix32 pico8_sin_fixed(z8::fix32 x) {
+    const uint32_t phase = (uint32_t)x.bits() & 0xffffu;
+    const uint32_t scaled = phase * (uint32_t)PICO8_TRIG_TABLE_SIZE;
+    const uint32_t index = scaled >> 16;
+    const uint32_t fraction = scaled & 0xffffu;
+    const int32_t a = pico8_sin_table[index];
+    const int32_t b = pico8_sin_table[index + 1];
+    return z8::fix32::frombits(a + (int32_t)(((int64_t)(b - a) * fraction) >> 16));
+}
+#endif
+
 static int pico8_max(lua_State *l) {
     PICO_PROFILE_SCOPE(PICO_PROFILE_MAX);
     lua_pushnumber(l, lua_Number::max(lua_tonumber(l, 1), lua_tonumber(l, 2)));
@@ -61,28 +75,60 @@ static int pico8_flr(lua_State *l) {
 }
 
 static int pico8_cos(lua_State *l) {
+    PICO_PROFILE_SCOPE(PICO_PROFILE_COS);
+#ifdef PICO_FAST_TRIG
+    const z8::fix32 x = lua_tonumber(l, 1);
+    lua_pushnumber(l, pico8_sin_fixed(
+        z8::fix32::frombits(x.bits() - 0x4000)));
+#else
     lua_pushnumber(l, cast_num(std::cos(-TAU * (double)lua_tonumber(l, 1))));
+#endif
     return 1;
 }
 
 static int pico8_sin(lua_State *l) {
+    PICO_PROFILE_SCOPE(PICO_PROFILE_SIN);
+#ifdef PICO_FAST_TRIG
+    lua_pushnumber(l, pico8_sin_fixed(lua_tonumber(l, 1)));
+#else
     lua_pushnumber(l, cast_num(std::sin(-TAU * (double)lua_tonumber(l, 1))));
+#endif
     return 1;
 }
 
 static int pico8_atan2(lua_State *l) {
+    PICO_PROFILE_SCOPE(PICO_PROFILE_ATAN2);
     lua_Number x = lua_tonumber(l, 1);
     lua_Number y = lua_tonumber(l, 2);
     // This could simply be atan2(-y,x) but since PICO-8 decided that
     // atan2(0,0) = 0.75 we need to do the same in our version.
+#ifdef PICO_FAST_TRIG
+    const float xf = (float)x.bits() * (1.0f / 65536.0f);
+    const float yf = (float)y.bits() * (1.0f / 65536.0f);
+    float a = 0.75f + std::atan2f(xf, yf) * (1.0f / (float)TAU);
+    if (a >= 1.0f) a -= 1.0f;
+    lua_pushnumber(l, z8::fix32::frombits((int32_t)(a * 65536.0f)));
+#else
     double a = 0.75 + std::atan2((double)x, (double)y) / TAU;
     lua_pushnumber(l, cast_num(a >= 1 ? a - 1 : a));
+#endif
     return 1;
 }
 
 static int pico8_sqrt(lua_State *l) {
+    PICO_PROFILE_SCOPE(PICO_PROFILE_SQRT);
     lua_Number x = lua_tonumber(l, 1);
+#ifdef PICO_FAST_TRIG
+    if (x.bits() < 0) {
+        lua_pushnumber(l, z8::fix32::frombits(0));
+    } else {
+        const float value = (float)x.bits() * (1.0f / 65536.0f);
+        lua_pushnumber(l, z8::fix32::frombits(
+            (int32_t)(std::sqrtf(value) * 65536.0f)));
+    }
+#else
     lua_pushnumber(l, cast_num(x.bits() >= 0 ? std::sqrt((double)x) : 0));
+#endif
     return 1;
 }
 
