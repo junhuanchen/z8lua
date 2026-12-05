@@ -22,6 +22,7 @@
 #include "lua.h"
 
 #include "lauxlib.h"
+#include "lctype.h"
 #include "llimits.h"
 #include "lobject.h"
 #include "pico_profile.h"
@@ -236,11 +237,91 @@ static int pico8_tostr(lua_State *l) {
     return 1;
 }
 
+static bool pico8_parse_int32(char const *s, size_t len, int32_t *result) {
+    size_t i = 0;
+    while (i < len && lisspace((unsigned char)s[i])) ++i;
+    size_t end = len;
+    while (end > i && lisspace((unsigned char)s[end - 1])) --end;
+    bool negative = false;
+    if (i < end && (s[i] == '+' || s[i] == '-')) {
+        negative = s[i] == '-';
+        ++i;
+    }
+    int base = 10;
+    if (i + 1 < end && s[i] == '0') {
+        if (s[i + 1] == 'x' || s[i + 1] == 'X') { base = 16; i += 2; }
+        else if (s[i + 1] == 'b' || s[i + 1] == 'B') { base = 2; i += 2; }
+    }
+    if (i >= end) return false;
+    uint32_t value = 0;
+    for (; i < end; ++i) {
+        const int c = (unsigned char)s[i];
+        int digit;
+        if (c >= '0' && c <= '9') digit = c - '0';
+        else if (c >= 'a' && c <= 'f') digit = c - 'a' + 10;
+        else if (c >= 'A' && c <= 'F') digit = c - 'A' + 10;
+        else return false;
+        if (digit >= base) return false;
+        value = value * (uint32_t)base + (uint32_t)digit;
+    }
+    if (negative) value = 0u - value;
+    *result = (int32_t)value;
+    return true;
+}
+
 static int pico8_tonum(lua_State *l) {
-    char const *s = lua_tostring(l, 1);
+    const int flags = lua_isnoneornil(l, 2) ? 0 : int(lua_tonumber(l, 2));
+    const int type = lua_type(l, 1);
+
+    if (type == LUA_TBOOLEAN) {
+        lua_pushnumber(l, lua_Number::frombits(
+            lua_toboolean(l, 1) ? 0x10000 : 0));
+        return 1;
+    }
+    if (type == LUA_TNUMBER) {
+        lua_pushvalue(l, 1);
+        return 1;
+    }
+
+    size_t len = 0;
+    char const *s = lua_tolstring(l, 1, &len);
+    if (s == NULL) {
+        if (flags & 0x4) lua_pushnumber(l, lua_Number::frombits(0));
+        return (flags & 0x4) ? 1 : 0;
+    }
+
+    if (flags & 0x1) {
+        uint32_t value = 0;
+        for (size_t i = 0; i < len; ++i) {
+            const int c = (unsigned char)s[i];
+            int digit = 0;
+            if (c >= '0' && c <= '9') digit = c - '0';
+            else if (c >= 'a' && c <= 'f') digit = c - 'a' + 10;
+            else if (c >= 'A' && c <= 'F') digit = c - 'A' + 10;
+            value = (value << 4) | (uint32_t)digit;
+        }
+        if (flags & 0x2)
+            lua_pushnumber(l, lua_Number::frombits((int32_t)value));
+        else
+            lua_pushnumber(l, lua_Number((double)value));
+        return 1;
+    }
+
+    if (flags & 0x2) {
+        int32_t value;
+        if (!pico8_parse_int32(s, len, &value)) {
+            if (flags & 0x4) lua_pushnumber(l, lua_Number::frombits(0));
+            return (flags & 0x4) ? 1 : 0;
+        }
+        lua_pushnumber(l, lua_Number::frombits(value));
+        return 1;
+    }
+
     lua_Number ret;
-    // If parsing failed, PICO-8 returns nothing
-    if (!luaO_str2d(s, strlen(s), &ret)) return 0;
+    if (!luaO_str2d(s, len, &ret)) {
+        if (flags & 0x4) lua_pushnumber(l, lua_Number::frombits(0));
+        return (flags & 0x4) ? 1 : 0;
+    }
     lua_pushnumber(l, ret);
     return 1;
 }

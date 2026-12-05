@@ -180,6 +180,7 @@ void luaX_setinput (lua_State *L, LexState *ls, ZIO *z, TString *source,
   ls->column = 1;
   ls->atsol = 1;
   ls->emiteol = 0;
+  ls->short_body_depth = 0;
   ls->lastline = 1;
   ls->braces = -1;
   ls->source = source;
@@ -246,34 +247,16 @@ static void trydecpoint (LexState *ls, SemInfo *seminfo) {
 ** will reject ill-formed numerals.
 */
 static void read_numeral (LexState *ls, SemInfo *seminfo) {
-  const char *expo = "Ee";
   int first = ls->current;
   lua_assert(lisdigit(ls->current));
   save_and_next(ls);
   bool hexa = false;
   if (first == '0') {
-    if (check_next(ls, "Xx")) {  /* hexadecimal? */
+    if (check_next(ls, "Xx"))  /* hexadecimal? */
       hexa = true;
-      expo = "Pp";
-    } else check_next(ls, "Bb");  /* binary? */
+    else check_next(ls, "Bb");  /* binary? */
   }
   for (;;) {
-    bool exponent_is_pico8_identifier = false;
-    if (!hexa && strchr(expo, ls->current) != NULL && ls->z->n > 0) {
-      size_t offset = 0;
-      if (ls->z->p[offset] == '+' || ls->z->p[offset] == '-') ++offset;
-      while (offset < ls->z->n &&
-             lisdigit((unsigned char)ls->z->p[offset])) ++offset;
-      exponent_is_pico8_identifier =
-        offset > 0 && offset < ls->z->n && ls->z->p[offset] == '(';
-    }
-    const bool valid_exponent = !exponent_is_pico8_identifier &&
-      strchr(expo, ls->current) != NULL && ls->z->n > 0 &&
-      (lisdigit((unsigned char)ls->z->p[0]) ||
-       ((ls->z->p[0] == '+' || ls->z->p[0] == '-') &&
-        ls->z->n > 1 && lisdigit((unsigned char)ls->z->p[1])));
-    if (valid_exponent && check_next(ls, expo))  /* exponent part? */
-      check_next(ls, "+-");  /* optional exponent sign */
     if ((hexa ? lisxdigit(ls->current) : lisdigit(ls->current)) || ls->current == '.')
       save_and_next(ls);
     else  break;
@@ -457,7 +440,7 @@ static int llex (LexState *ls, SemInfo *seminfo) {
       }
       case '?': {  /* PICO-8 print shorthand at a statement boundary */
         next(ls);
-        if (atsol == 1) ls->emiteol = 1;
+        ls->emiteol = 1;  /* shorthand always ends at end of line */
         return TK_PRINT;
       }
       case '-': {  /* '-' or '-=' or '--' (comment) */

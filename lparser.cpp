@@ -1296,12 +1296,16 @@ static void whilestat (LexState *ls, int line) {
     ls->emiteol = 1;
   else
     checknext(ls, TK_DO);
+  if (short_while) ++ls->short_body_depth;
   block(ls);
+  if (short_while) --ls->short_body_depth;
   luaK_jumpto(fs, whileinit);
   if (!short_while)
     check_match(ls, TK_END, TK_WHILE, line);
-  else if (ls->t.token == TK_EOL || ls->t.token == TK_EOS)
-    luaX_next(ls);  /* eat EOL or EOS */
+  else if (ls->t.token == TK_EOL || ls->t.token == TK_EOS) {
+    if (ls->short_body_depth == 0)
+      luaX_next(ls);  /* eat EOL or EOS (outer short WHILE only) */
+  }
   else if (block_follow(ls, 1))
     ls->emiteol = 0;  /* close the short WHILE */
   else
@@ -1468,7 +1472,9 @@ static int test_then_block (LexState *ls, int *escapelist) {
     enterblock(fs, &bl, 0);
     jf = v.f;
   }
+  if (short_if) ++ls->short_body_depth;
   statlist(ls);  /* `then' part */
+  if (short_if) --ls->short_body_depth;
   leaveblock(fs);
   if (ls->t.token == TK_ELSE ||
       ls->t.token == TK_ELSEIF)  /* followed by 'else'/'elseif'? */
@@ -1489,8 +1495,10 @@ static void ifstat (LexState *ls, int line) {
     block(ls);  /* `else' part */
   if (!short_if)
     check_match(ls, TK_END, TK_IF, line);
-  else if (ls->t.token == TK_EOL || ls->t.token == TK_EOS)
-    luaX_next(ls);  /* eat EOL or EOS */
+  else if (ls->t.token == TK_EOL || ls->t.token == TK_EOS) {
+    if (ls->short_body_depth == 0)
+      luaX_next(ls);  /* eat EOL or EOS (outer short IF only) */
+  }
   else if (block_follow(ls, 1))
     ls->emiteol = 0;  /* close the short IF */
   else

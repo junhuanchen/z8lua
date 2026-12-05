@@ -59,6 +59,7 @@ typedef struct LexState {
   int column;  /* input column counter */
   int atsol;  /* are we at start of line? */
   int emiteol;  /* should EOL be emitted? */
+  int short_body_depth;  /* nesting depth of short IF/WHILE bodies */
   int lastline;  /* line of last token `consumed' */
   int braces;  /* braces context */
   Token t;  /* current token */
